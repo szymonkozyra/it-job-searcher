@@ -1,0 +1,40 @@
+# Sekrety i konfiguracja lokalna
+.env
+.env.*
+!.env.example
+
+# Srodowiska wirtualne i cache Pythona
+.venv/
+venv/
+__pycache__/
+*.py[cod]
+*.egg-info/
+dist/
+build/
+
+# Narzedzia testowe, lintera i typowania
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.coverage
+htmlcov/
+
+# IDE / edytory
+.idea/
+.vscode/
+
+# Dane prywatne, baza SQLite, backupy i logi
+data/*
+!data/*.example.*
+logs/*
+!logs/.gitkeep
+
+*.db
+*.db-wal
+*.db-shm
+*.db.bak*
+*.log*
+
+# Lokalny system
+.DS_Store
+Thumbs.db

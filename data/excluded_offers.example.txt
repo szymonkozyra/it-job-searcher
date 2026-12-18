@@ -1,0 +1,9 @@
+# Lista wykluczonych ofert (skopiuj jako data/excluded_offers.txt)
+# Obslugiwane formaty:
+#   - Firma | Stanowisko | Lokalizacja (separator: |, ; lub " + ")
+#   - pelny adres URL oferty (http/https)
+# Deduplikacja opiera sie na parze Firma + Stanowisko (niezaleznie od lokalizacji).
+
+Acme Sp. z o.o. | Junior Python Developer | Zdalnie
+Example Tech S.A. | Intern Backend Developer | Miasto
+https://justjoin.it/job-offer/example-junior-developer
