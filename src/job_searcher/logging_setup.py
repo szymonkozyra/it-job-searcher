@@ -12,11 +12,58 @@ DATE_FORMAT = "%Y-%m-%d %H:%M:%S"
 MAX_LOG_BYTES = 5 * 1024 * 1024
 BACKUP_COUNT = 5
 
+_SECRET_KEY_PATTERN = r"\b(?:[a-z0-9_-]{0,32}(?:api[_-]?key|token|password|secret)|key)"
+
 _REGEX_REDACTIONS: tuple[tuple[re.Pattern[str], str], ...] = (
+    # JSON / dict z podwojnym cudzyslowem: "api_key": "sekret"
     (
-        re.compile(r"(?i)(key|api_key|token|password|secret)=([^\s&'\",]+)"),
-        r"\1=***REDACTED***",
+        re.compile(
+            rf'(?i)("{_SECRET_KEY_PATTERN}"[ \t]*:[ \t]*")((?:\\.|[^"\\\r\n])+)(")'
+        ),
+        r"\g<1>***REDACTED***\g<3>",
     ),
+    # Python dict z pojedynczym cudzyslowem: 'api_key': 'sekret'
+    (
+        re.compile(
+            rf"(?i)('{_SECRET_KEY_PATTERN}'[ \t]*:[ \t]*')((?:\\.|[^'\\\r\n])+)(')"
+        ),
+        r"\g<1>***REDACTED***\g<3>",
+    ),
+    # Zeskejpowany JSON w repr()/wyjatkach: \"api_key\": \"sekret\"
+    (
+        re.compile(
+            rf'(?i)(\\"{_SECRET_KEY_PATTERN}\\"[ \t]*:[ \t]*\\")([^"\r\n]+?)(\\")'
+        ),
+        r"\g<1>***REDACTED***\g<3>",
+    ),
+    # Naglowki Authorization: Bearer / Basic (plain text, JSON, dict, escaped JSON)
+    (
+        re.compile(
+            r"""(?i)((?:\\?['"])?\bauthorization(?:\\?['"])?[ \t]*[:=][ \t]*(?:\\?['"])?(?:bearer|basic)[ \t]+)([^\s'",;}\\]+)"""
+        ),
+        r"\g<1>***REDACTED***",
+    ),
+    # Klucz bez cudzyslowu + wartosc w cudzyslowie: api_key="my secret" / password: 'a b'
+    (
+        re.compile(
+            rf"""(?i)({_SECRET_KEY_PATTERN}[ \t]*[=:][ \t]*")((?:\\.|[^"\\\r\n])+)(")"""
+        ),
+        r"\g<1>***REDACTED***\g<3>",
+    ),
+    (
+        re.compile(
+            rf"""(?i)({_SECRET_KEY_PATTERN}[ \t]*[=:][ \t]*')((?:\\.|[^'\\\r\n])+)(')"""
+        ),
+        r"\g<1>***REDACTED***\g<3>",
+    ),
+    # Query string, .env, YAML, plain text: key=val, api_key: val
+    (
+        re.compile(
+            rf"""(?i)({_SECRET_KEY_PATTERN}[ \t]*[=:][ \t]*)(?!['"\\])([^\s&'",;#}}\]]+)"""
+        ),
+        r"\g<1>***REDACTED***",
+    ),
+    # Klucze Google API niezaleznie od nazwy pola
     (
         re.compile(r"AIza[0-9A-Za-z_\-]{20,}"),
         "***REDACTED_API_KEY***",
@@ -34,8 +81,15 @@ class SecretRedactingFormatter(logging.Formatter):
         secrets: Sequence[str] = (),
     ) -> None:
         super().__init__(fmt=fmt, datefmt=datefmt)
-        # Ignorujemy bardzo krótkie ciągi, żeby nie psuć zwykłych słów w logach.
-        self._literal_secrets = tuple(s for s in secrets if len(s) >= 6)
+        # Ignorujemy bardzo krótkie lub puste ciągi i sortujemy od najdłuższego,
+        # aby uniknąć częściowego maskowania przy nakładających się sekretach.
+        self._literal_secrets = tuple(
+            sorted(
+                {s for s in secrets if s and len(s.strip()) >= 6},
+                key=len,
+                reverse=True,
+            )
+        )
 
     def format(self, record: logging.LogRecord) -> str:
         rendered = super().format(record)
