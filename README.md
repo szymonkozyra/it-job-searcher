@@ -12,21 +12,22 @@ Automated local Python ETL pipeline for monitoring Junior, Intern, and Entry-Lev
 ## Security & Reliability
 - **Prompt-injection mitigation**: Wraps untrusted listings in `<OFFERS_JSON>...</OFFERS_JSON>` with closing-tag escaping, 50 KiB profile cap, strict Pydantic schema validation, exact `offer_id` matching, and defense-in-depth guards for empty descriptions.
 - **HTTP / SSRF hardening**: Per-source host allowlists, `follow_redirects=False` with manual GET-only redirect checks (max 5 hops), slug regex validation, 10 MiB streaming response limit, and WAF/challenge fast-fail detection (`cf-mitigated`, `x-datadome`, challenge markers).
-- **Email, DB, and secret hygiene**: HTML escaping (`quote=True`), `http`/`https` link allowlisting, CRLF header stripping, TLS verification via `ssl.create_default_context()`, parameterized SQLite queries, `SecretStr` config validation, `SecretRedactingFormatter` log masking, and `.gitignore` exclusion of `.env`, `data/*`, `logs/*`, and `*.db*`.
+- **Email, DB, and secret hygiene**: HTML escaping (`quote=True`), `http`/`https` link allowlisting, CRLF header stripping, TLS verification via `ssl.create_default_context()`, parameterized SQLite queries, `SecretStr` config validation, `SecretRedactingFormatter` masking (literal secrets, `AIza...` keys, query/`.env`/YAML pairs, JSON/dict/escaped JSON keys, and `Authorization: Bearer/Basic` headers), redacted `STDERR`/`STDOUT` capture in `scheduler.log` (including sensitive Pydantic `input_value` lines), and `.gitignore` exclusion of `.env`, `data/*`, `logs/*`, and `*.db*`.
 - **Concurrency and fault tolerance**: Cross-platform single-instance lock (`msvcrt` on Windows, `fcntl` on POSIX), `tenacity` HTTP retries with jitter and `Retry-After` support, SMTP retries for transient errors, and per-batch persistence to survive mid-run quota exhaustion.
 
 ## Tech Stack & Structure
 - **Core**: Python `>=3.11`, `pydantic[email]`, `pydantic-settings`, `httpx`, `tenacity`, `beautifulsoup4`, `google-genai`.
 - **Stdlib & tooling**: `sqlite3` (WAL), `smtplib`/`ssl`, `logging` (`RotatingFileHandler`), `argparse`, `zoneinfo`, `unittest`; `ruff` and `mypy` (`strict = true`) configured in `pyproject.toml`.
-- **Automation**: PowerShell and Windows Task Scheduler.
+- **Automation & CI**: PowerShell, Windows Task Scheduler, and GitHub Actions (`.github/workflows/tests.yml` running offline unit tests on Python `3.12` on push/PR to `main`).
 
 | Path | Responsibility |
 | --- | --- |
 | `src/job_searcher/` | Pipeline orchestration (`main.py`), Pydantic config/models (`config.py`, `models.py`, `exceptions.py`), logging (`logging_setup.py`), normalization & filtering (`text_utils.py`, `exclusions.py`, `prefilter.py`), SQLite (`repository.py`), Gemini (`evaluator.py`), email (`reporter.py`, `notifier.py`). |
 | `src/job_searcher/scrapers/` | `HttpFetcher`, WAF/SSRF guards, HTML/JSON helpers, isolation runner (`base.py`), and portal scrapers (`justjoinit.py`, `nofluffjobs.py`, `bulldogjob.py`). |
-| `scripts/` | Task Scheduler setup/wrapper (`setup_task.ps1`, `run_job_searcher.ps1`) and live diagnostic probes (`probe_sources.py`, `probe_jji_and_extras.py`, `verify_stage3b.py`). |
+| `scripts/` | Task Scheduler setup/wrapper (`setup_task.ps1`, `run_job_searcher.ps1` with redacted `STDERR`/failure-`STDOUT` capture and 2 MB log rotation) and live diagnostic probes (`probe_sources.py`, `probe_jji_and_extras.py`, `verify_stage3b.py`). |
+| `.github/workflows/` | Offline GitHub Actions test workflow (`tests.yml`). |
 | `data/` | Anonymized templates (`candidate_profile.example.md`, `excluded_offers.example.txt`). |
-| `tests/` | 7 offline `unittest` modules (47 tests). |
+| `tests/` | 8 offline `unittest` modules (50 tests). |
 
 **SQLite tables (`repository.py`)**: `offers` (lifecycle states: `PENDING_EVALUATION`, `PREFILTERED_OUT`, `EXCLUDED`, `DUPLICATE_CROSS_SOURCE`, `EVALUATED` with `A`/`B`/`REJECT` and `reported_at`) and `manual_exclusions`.
 
@@ -67,10 +68,11 @@ job-searcher --dry-run-email
 
 Exit codes: `0` success, `1` runtime/phase failure (all scrapers failed, quota/eval/SMTP error, lock held), `2` invalid CLI args or `.env`.
 
-Register daily unattended execution (logs written to `logs/scheduler.log`; defaults: `-TaskName "IT-Job-Searcher-Daily"`, `-RunAt "09:15"`):
+Register daily unattended execution (wrapper writes start/end entries, redacted `STDERR`, and `STDOUT` on non-zero exit to `logs/scheduler.log` with 2 MB rotation; defaults: `-TaskName "IT-Job-Searcher-Daily"`, `-RunAt "09:15"`):
 
 ```powershell
-.\scripts\setup_task.ps1 -RunAt "08:00"
+.\scripts\setup_task.ps1
+.\scripts\setup_task.ps1 -RunAt "10:00"
 .\scripts\setup_task.ps1 -Uninstall
 ```
 
@@ -79,4 +81,4 @@ Register daily unattended execution (logs written to `logs/scheduler.log`; defau
 python -m unittest discover -s tests -v
 ```
 
-Runs 47 unit tests across 7 modules (`test_scrapers_base`, `test_nofluffjobs`, `test_stage2`, `test_stage3b_scrapers`, `test_stage4_evaluator`, `test_stage5_reporting`, `test_stage6_backfill_and_filters`) fully offline using mocked HTTP/Gemini/SMTP clients and temporary SQLite databases.
+Runs 50 unit tests across 8 modules (`test_logging_setup`, `test_scrapers_base`, `test_nofluffjobs`, `test_stage2`, `test_stage3b_scrapers`, `test_stage4_evaluator`, `test_stage5_reporting`, `test_stage6_backfill_and_filters`) fully offline using mocked HTTP/Gemini/SMTP clients and temporary SQLite databases. The same suite runs automatically in GitHub Actions (`.github/workflows/tests.yml`) on every push and pull request to `main`.
