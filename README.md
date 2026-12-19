@@ -9,6 +9,13 @@ Automated local Python ETL pipeline for monitoring Junior, Intern, and Entry-Lev
 - **Resilient Gemini evaluation**: Structured Outputs, fallback model rotation, circuit breaker cooldowns (up to 3 rounds), HTTP 429 retry-delay parsing, daily quota detection, and recursive batch splitting on truncation, schema errors, safety blocks, or batch timeouts (including HTTP 504). Empty `mid`-only postings are skipped.
 - **Transactional SMTP reporting**: Generates UTF-8 plain-text and inline-CSS HTML digests, supports `--dry-run-email` previews, and updates `reported_at` only after SMTP succeeds.
 
+## Preview
+### Pipeline run (scraping & filtering)
+![Terminal output showing sequential portal scraping and offer counts](docs/images/cli-scraping-run.png)
+
+### HTML email digest
+![Preview of the generated HTML job report](docs/images/email-report-preview.png)
+
 ## Security & Reliability
 - **Prompt-injection mitigation**: Wraps untrusted listings in `<OFFERS_JSON>...</OFFERS_JSON>` with closing-tag escaping, 50 KiB profile cap, strict Pydantic schema validation, exact `offer_id` matching, and defense-in-depth guards for empty descriptions.
 - **HTTP / SSRF hardening**: Per-source host allowlists, `follow_redirects=False` with manual GET-only redirect checks (max 5 hops), slug regex validation, 10 MiB streaming response limit, and WAF/challenge fast-fail detection (`cf-mitigated`, `x-datadome`, challenge markers).
